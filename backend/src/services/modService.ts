@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
+import { config } from '../config.js';
 import { archiveName, MAX_MOD_BYTES, readModZipInfo, validModVersion } from './modArchive.js';
 import type { ServerRow } from '../db/models.js';
 import type { DB } from '../db/index.js';
@@ -14,9 +15,20 @@ import {
   type ImageProfileService,
   type ModDependency,
 } from './imageProfile.js';
-import { gameSeries, type InstalledMod } from './modCompat.js';
+import { compareVersions, gameSeries, sameModVersion, type InstalledMod } from './modCompat.js';
 
 const MOD_PORTAL_BASE = 'https://mods.factorio.com';
+
+async function stageArchive(source: AsyncIterable<Uint8Array>, staging: string): Promise<void> {
+  await pipeline(source, async function* (chunks) {
+    let bytes = 0;
+    for await (const chunk of chunks) {
+      bytes += chunk.length;
+      if (bytes > MAX_MOD_BYTES) throw new ValidationError('Mod archive exceeds 1 GiB');
+      yield chunk;
+    }
+  }, fs.createWriteStream(staging, { flags: 'wx' }));
+}
 
 /** Publish the complete archive before removing another version of exactly this mod. */
 function publishArchive(
@@ -497,7 +509,7 @@ export class ModService {
   async getRelease(name: string, version?: string, gameSeries?: string): Promise<ModRelease> {
     if (!version) return this.latestRelease(name, gameSeries);
     const releases = await this.releases(name);
-    const match = releases.find((r) => r.version === version);
+    const match = releases.find((r) => sameModVersion(r.version, version));
     if (!match) throw new ValidationError(`Mod "${name}" has no release ${version}`);
     const declared = match.info_json?.factorio_version;
     if (gameSeries && declared && declared !== gameSeries) {
@@ -509,18 +521,73 @@ export class ModService {
     return match;
   }
 
-  /**
-   * Download a mod release into the server's mods dir. `version` pins a specific
-   * release; omit for latest. Returns the downloaded version.
-   */
+  // Save imports can resolve dozens of mods. Cache just the manifests so each
+  // lookup sees new/replaced files without rereading every large archive.
+  private localManifests = new Map<string, { stamp: string; info?: InstalledMod }>();
+
+  private async installFromLibrary(serverId: string, name: string, version?: string, series?: string): Promise<string | undefined> {
+    const dir = path.join(config.dataDir, 'local_mod');
+    if (!fs.existsSync(dir)) return undefined;
+    const manifests: typeof this.localManifests = new Map();
+    let best: { file: string; info: InstalledMod } | undefined;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.zip')) continue;
+      const file = path.join(dir, entry.name);
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (!stat?.isFile() || stat.size > MAX_MOD_BYTES) continue;
+      const stamp = `${stat.ino}:${stat.ctimeMs}:${stat.size}`;
+      let cached = this.localManifests.get(file);
+      if (!cached || cached.stamp !== stamp) {
+        cached = { stamp };
+        try {
+          cached.info = readModZipInfo(file);
+        } catch { /* Ignore unreadable or incomplete archives. */ }
+      }
+      manifests.set(file, cached);
+      const info = cached.info;
+      if (!info || info.name !== name) continue;
+      if (version && !sameModVersion(info.version, version)) continue;
+      if (series && info.factorioVersion && info.factorioVersion !== series) continue;
+      if (!best || compareVersions(info.version, best.info.version) > 0) best = { file, info };
+    }
+    this.localManifests = manifests;
+    if (!best) return undefined;
+
+    const modsDir = serverFiles.modsDir(serverId);
+    fs.mkdirSync(modsDir, { recursive: true });
+    const staging = path.join(modsDir, '.install-' + randomUUID());
+    const file = await fs.promises.open(best.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try {
+      if (!(await file.stat()).isFile()) throw new ValidationError('Expected a regular local mod archive');
+      await stageArchive(file.createReadStream(), staging);
+      // Recheck the staged bytes in case the library changed since the manifest lookup.
+      const info = readModZipInfo(staging);
+      if (info.name !== name || info.version !== best.info.version || info.factorioVersion !== best.info.factorioVersion) {
+        throw new ValidationError(`Local mod archive changed during installation: ${path.basename(best.file)}. Retry the operation.`);
+      }
+      publishArchive(modsDir, staging, name, info.version);
+      return info.version;
+    } finally {
+      await file.close();
+      fs.rmSync(staging, { force: true });
+    }
+  }
+
+  /** Satisfy a requested mod from the shared library first, then the portal. */
   async downloadMod(server: ServerRow, name: string, version?: string): Promise<string> {
+    const series = await this.seriesFor(server);
+    return (await this.installFromLibrary(server.id, name, version, series)) ??
+      this.downloadFromPortal(server, name, version, series);
+  }
+
+  private async downloadFromPortal(server: ServerRow, name: string, version?: string, series?: string): Promise<string> {
     const account = getFactorioAccount(this.db);
     if (!account.username || !account.token) {
       throw new ValidationError(
         'A Factorio.com account is required to download mods; set it in global settings',
       );
     }
-    const release = await this.getRelease(name, version, await this.seriesFor(server));
+    const release = await this.getRelease(name, version, series);
     const expected = archiveName(name, release.version);
     if (release.file_name !== expected) throw new ValidationError('Mod portal filename does not match the requested release');
     const url = new URL(release.download_url, MOD_PORTAL_BASE);
@@ -546,14 +613,7 @@ export class ModService {
     if (!res.body) throw new AppError('Empty mod download', 502, 'MOD_PORTAL');
     const staging = path.join(modsDir, '.install-' + randomUUID());
     try {
-      await pipeline(res.body, async function* (chunks) {
-        let bytes = 0;
-        for await (const chunk of chunks) {
-          bytes += chunk.length;
-          if (bytes > MAX_MOD_BYTES) throw new ValidationError('Mod archive exceeds 1 GiB');
-          yield chunk;
-        }
-      }, fs.createWriteStream(staging, { flags: 'wx' }));
+      await stageArchive(res.body, staging);
       let info: InstalledMod;
       try {
         info = readModZipInfo(staging);
@@ -706,11 +766,15 @@ export class ModService {
   ): Promise<{ updated: { name: string; version: string }[]; errors: { name: string; error: string }[] }> {
     const updated: { name: string; version: string }[] = [];
     const errors: { name: string; error: string }[] = [];
-    for (const entry of serverFiles.readModList(server.id)) {
+    const entries = serverFiles.readModList(server.id);
+    const missing = new Set(this.missingMods(server.id, entries));
+    for (const entry of entries) {
       if (!entry.enabled || BUNDLED_MODS.has(entry.name)) continue;
       try {
         // Force latest: ignore any pin.
-        const version = await this.downloadMod(server, entry.name);
+        const version = missing.has(entry.name)
+          ? await this.downloadMod(server, entry.name)
+          : await this.downloadFromPortal(server, entry.name, undefined, await this.seriesFor(server));
         updated.push({ name: entry.name, version });
       } catch (err) {
         errors.push({ name: entry.name, error: (err as Error).message });

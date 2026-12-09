@@ -29,7 +29,7 @@ import {
   KNOWN_BUNDLED_MODS,
   type ImageProfile,
 } from './imageProfile.js';
-import { describeProblems, validateModSet, type ModProblem } from './modCompat.js';
+import { describeProblems, sameModVersion, validateModSet, type ModProblem } from './modCompat.js';
 import type { ModService } from './modService.js';
 import {
   CASCADE,
@@ -757,7 +757,7 @@ export class ServerManager {
    *
    * The header is authoritative for the bundled expansion mods — they're switched on
    * or off in mod-list.json to match it exactly, so a vanilla world doesn't run with
-   * Space Age forced on. Everything else is fetched from the portal pinned to the
+   * Space Age forced on. Everything else is installed from local_mod or the portal at the
    * version recorded in the save. Returns the list of failures (empty means the
    * save's mods are satisfied) — a mod we can't fetch is fatal, because booting
    * anyway would silently drop it and report a healthy server built on a gutted world.
@@ -819,17 +819,15 @@ export class ServerManager {
 
     const failures: string[] = [];
     for (const mod of portal) {
-      if (installed.get(mod.name) === mod.version) {
+      const onDisk = installed.get(mod.name);
+      if (onDisk && sameModVersion(onDisk, mod.version)) {
         setEnabled(mod.name);
         continue;
       }
-      if (!hooks.downloadMod) {
-        failures.push(`The save needs "${mod.name}" ${mod.version}, which isn't installed.`);
-        continue;
-      }
       try {
-        emit.status?.(`Fetching "${mod.name}" ${mod.version} required by the save…`);
-        await hooks.downloadMod(mod.name, mod.version);
+        emit.status?.(`Installing "${mod.name}" ${mod.version} required by the save…`);
+        if (hooks.downloadMod) await hooks.downloadMod(mod.name, mod.version);
+        else await this.mods.downloadMod(row, mod.name, mod.version);
         setEnabled(mod.name);
       } catch (err) {
         failures.push(

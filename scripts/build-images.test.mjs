@@ -11,8 +11,10 @@ function fixture(t) {
   mkdirSync(join(dir, 'scripts'));
   const script = join(dir, 'scripts/build-images.sh');
   copyFileSync(new URL('./build-images.sh', import.meta.url), script);
+  writeFileSync(join(dir, '.patched-version'), '2.3.2-patched-7\n');
   const log = join(dir, 'docker-args');
   writeFileSync(join(dir, 'docker'), `#!/bin/sh
+if [ "$1" = version ]; then echo linux/arm64; exit 0; fi
 printf '%s\\n' "$@" > "$DOCKER_ARGS"
 printf 'OCI archive'
 exit "$BUILD_EXIT"
@@ -32,16 +34,27 @@ test('local builds export both platforms and keep the last complete archive on f
   const { dir, run, args } = fixture(t);
   assert.equal(run([]), 0);
   assert.deepEqual(args(), ['buildx', 'build', '--builder', 'test-builder', '--platform',
-    'linux/amd64,linux/arm64', '--build-arg', 'APP_VERSION=dev', '--label',
-    'org.opencontainers.image.version=dev', '--tag', 'factorio-stack-manager:dev',
+    'linux/amd64,linux/arm64', '--build-arg', 'APP_VERSION=2.3.2-patched-7', '--label',
+    'org.opencontainers.image.version=2.3.2-patched-7', '--tag', 'factorio-stack-manager:2.3.2-patched-7',
     '--output', 'type=oci,dest=-', dir]);
-  const filename = 'factorio-stack-manager-dev.oci.tar';
+  const filename = 'factorio-stack-manager-2.3.2-patched-7.oci.tar';
   const archive = join(dir, 'dist', filename);
   assert.equal(readFileSync(archive, 'utf8'), 'OCI archive');
   writeFileSync(archive, 'previous build');
   assert.equal(run([], 7), 7);
   assert.deepEqual(readdirSync(join(dir, 'dist')), [filename]);
   assert.equal(readFileSync(archive, 'utf8'), 'previous build');
+});
+
+test('host builds load the numbered image for the Docker server architecture', (t) => {
+  const { dir, run, args } = fixture(t);
+  assert.equal(run(['--load']), 0);
+  assert.deepEqual(args(), ['buildx', 'build', '--builder', 'test-builder', '--platform',
+    'linux/arm64', '--build-arg', 'APP_VERSION=2.3.2-patched-7', '--label',
+    'org.opencontainers.image.version=2.3.2-patched-7', '--tag', 'factorio-stack-manager:2.3.2-patched-7',
+    '--load', dir]);
+  writeFileSync(join(dir, '.patched-version'), '2.3.2-patched-0\n');
+  assert.notEqual(run(['--load']), 0);
 });
 
 test('publishing tags only the requested version unless release aliases are selected', (t) => {
@@ -54,6 +67,7 @@ test('publishing tags only the requested version unless release aliases are sele
   assert.deepEqual(tags(), [repo + ':2.3.2']);
   assert.equal(run([...command, '--release-aliases']), 0);
   assert.deepEqual(tags(), ['2.3.2', '2.3', '2', 'latest'].map(tag => repo + ':' + tag));
+  assert.notEqual(run(['--push', repo, '--release-aliases']), 0);
   assert.notEqual(run(['dev', '--push', repo, '--release-aliases']), 0);
   assert.notEqual(run(['2.3.2', '--release-aliases']), 0);
   assert.notEqual(run(['2.3.2', '--push']), 0);

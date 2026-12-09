@@ -27,8 +27,9 @@ RUN npm ci --omit=dev
 COPY --from=backend-build /app/backend/dist ./dist
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
 # Keep build identity independent of environment overrides during container recreation.
-ARG APP_VERSION=dev
-RUN printf '%s\n' "$APP_VERSION" > /app/backend/build-version
+COPY .patched-version ./build-version
+ARG APP_VERSION
+RUN if [ -n "$APP_VERSION" ]; then printf '%s\n' "$APP_VERSION" > build-version; fi
 EXPOSE 8080
 # Liveness: any HTTP response from the API (even 401) means the server is up.
 # Uses Node's built-in fetch so no curl/wget is needed in the image.

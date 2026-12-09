@@ -528,14 +528,20 @@ action (for example, `aria-label="Help for autosave slots"`).
 
 #### Build the manager image on this fork
 
-Run the following from the checkout you want to package. The command builds both
-`linux/amd64` and `linux/arm64` and writes one OCI archive to
-`dist/factorio-stack-manager-dev.oci.tar`. Pass a version to embed it in the
-manager and use it in the archive name.
+Internal builds use the version committed in [`.patched-version`](.patched-version)
+for the Docker tag, the OCI version label, and the version shown in the manager.
+For example, `2.3.2-patched-1` is the first internal build based on upstream
+`2.3.2`. Increment the final number for each new internal release. Start at
+`1` again when adopting a new upstream release. Rebuilding a commit keeps its version.
+
+Run the script from the checkout you want to package. With no arguments, it builds
+`linux/amd64` and `linux/arm64` into `dist/factorio-stack-manager-VERSION.oci.tar`.
+Use `--load` to build and load the image for the current Docker host's architecture.
+An explicit version argument overrides the committed version for that invocation.
 
 ```bash
 ./scripts/build-images.sh
-./scripts/build-images.sh 2.3.2
+./scripts/build-images.sh --load
 ```
 
 You need Docker with Buildx and a builder that can run both architectures.

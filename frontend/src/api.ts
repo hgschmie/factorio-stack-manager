@@ -123,7 +123,7 @@ export const api = {
       saveName: string;
       gameVersion?: string;
       mods?: { name: string; version: string }[];
-      /** Mode read from the save: "Vanilla + modded" or "Space Age + modded". */
+      /** Modded game mode inferred from the save’s Space Age and Quality flags. */
       gameMode?: string;
     };
   },

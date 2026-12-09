@@ -233,18 +233,18 @@ test('rejects a zip that is not a Factorio save', () => {
 });
 
 test('the game mode a save should run as names the base its mods sit on', () => {
-  // A save owns its mod set, so the mode it adopts must not enforce a bundled set
-  // of its own — it only says which base to read the map-gen sliders against.
   const sa = parseSaveHeader(
     buildHeader({
+      version: [2, 1, 26, 0],
       mods: [
-        { name: 'base', version: '2.0.77' },
-        { name: 'space-age', version: '2.0.77' },
+        { name: 'base', version: '2.1.26' },
+        { name: 'space-age', version: '2.1.26' },
         { name: 'krastorio2', version: '1.3.24' },
       ],
     }),
   );
-  assert.equal(gameModeForSave(sa), 'modded_space_age');
+  assert.equal(gameModeForSave(sa), 'modded_space_age_no_quality');
+  assert.equal(gameModeForSave({ ...sa, mods: [...sa.mods, { name: 'quality', version: '2.1.26' }] }), 'modded_space_age');
 
   const vanilla = parseSaveHeader(
     buildHeader({ mods: [{ name: 'base', version: '2.0.77' }, { name: 'krastorio2', version: '1.3.24' }] }),

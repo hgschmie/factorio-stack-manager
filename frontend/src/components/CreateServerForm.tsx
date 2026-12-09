@@ -7,7 +7,7 @@ import { useFactorioImage } from '../useFactorioImage';
 import { ServerMapGenEditor } from './ServerMapGenEditor';
 import { WizardMods, type WizardModsHandle } from './WizardMods';
 import { DnsNamePreview } from './DnsNamePreview';
-import { GameModeSelect } from './GameModeSelect';
+import { GameModeSelect, gameModeLabel } from './GameModeSelect';
 import { Collapsible } from './Collapsible';
 import { ConfirmDialog } from './ConfirmDialog';
 import { IconTerminal, IconUpload, IconWorld } from './icons';
@@ -612,7 +612,7 @@ export function CreateServerForm({
                         )}
                         <div className="small muted" style={{ marginTop: 8 }}>
                           Game mode:{' '}
-                          <strong>{gameMode === 'modded_space_age' ? 'Space Age + modded' : 'Vanilla + modded'}</strong>{' '}
+                          <strong>{gameModeLabel(gameMode)}</strong>{' '}
                           — read from the save, so its own mod set is what runs.
                         </div>
                         <div className="small muted" style={{ marginTop: 6 }}>

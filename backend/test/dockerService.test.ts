@@ -198,13 +198,16 @@ test('container creation passes the selected mode and its bundled dependencies t
   // "without Quality" uses the entrypoint's mod-list form rather than true, which
   // would re-enable quality on every start and defeat the mode.
   assert.equal(lookup.mock.callCount(), 0);
-  assert.deepEqual((await dlcFor('space_age_no_quality')).split(' ').sort(),
-    ['elevated-rails', 'recycler', 'space-age']);
+  for (const mode of ['space_age_no_quality', 'modded_space_age_no_quality']) {
+    assert.deepEqual((await dlcFor(mode)).split(' ').sort(), ['elevated-rails', 'recycler', 'space-age']);
+  }
   profile.mods.get('space-age')!.requires.push('new-bundled-mod');
   profile.mods.set('new-bundled-mod', { name: 'new-bundled-mod', version: '2.1.27', requires: ['base'] });
   assert.ok((await dlcFor('space_age_no_quality')).split(' ').includes('new-bundled-mod'));
   profile.mods.get('space-age')!.requires.push('quality');
-  await assert.rejects(() => dlcFor('space_age_no_quality'), /requires quality/);
+  for (const mode of ['space_age_no_quality', 'modded_space_age_no_quality']) {
+    await assert.rejects(() => dlcFor(mode), /requires quality/);
+  }
 });
 
 test('checking an image reports registry failures even when the tag exists locally', async () => {

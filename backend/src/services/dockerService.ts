@@ -8,7 +8,7 @@ import type { AppConfig } from '../config.js';
 import type { ServerRow } from '../db/models.js';
 import { DockerError, NotFoundError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
-import { gameModeIssue, ImageProfileService, modEnablementFor, type ImageProfile } from './imageProfile.js';
+import { gameModeIssue, ImageProfileService, modEnablementFor, withoutQuality, type ImageProfile } from './imageProfile.js';
 
 const log = getLogger('docker');
 
@@ -417,7 +417,7 @@ export class DockerService {
     const image = pinnedImageId ?? this.imageFor(server);
     if (!pinnedImageId) await this.ensureImage(image);
     try {
-      const profile = server.game_mode === 'space_age_no_quality' ? await this.imageProfiles.forImage(image) : undefined;
+      const profile = withoutQuality(server.game_mode) ? await this.imageProfiles.forImage(image) : undefined;
       const dlc = profile ? withoutQualityDlc(profile) : String(server.game_mode === 'space_age' || server.game_mode === 'modded_space_age');
       const container = await this.docker.createContainer({
         name: this.containerName(server.id),

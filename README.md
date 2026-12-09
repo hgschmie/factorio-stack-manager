@@ -301,15 +301,18 @@ It applies the `unraid` label automatically so reports remain searchable in this
   version-matched example — Factorio validates it strictly against the exact binary version, so a
   hand-written one isn't safe.
 - **Game modes:** each server is **Vanilla**, **Space Age**, **Space Age — without Quality**,
-  **Vanilla + modded** or **Space Age + modded** (chosen in the create wizard, editable on the Map
-  gen tab). The mode drives which map-gen sliders show — Vanilla is Nauvis-only; the Space Age
-  modes show curated **per-planet** resource sliders (Nauvis, Vulcanus, Gleba, Fulgora, Aquilo) —
-  and sets which bundled expansion mods are enabled on next start. The two **+ modded** modes name
-  which base a custom mod set sits on while leaving the mod list itself to whatever owns it (a
-  modpack, or an uploaded save's header); servers created before those existed show as **Modded**
-  and keep working. For a modded server, a **Detect resources from mods** button
-  runs the mod set once (`get_map_exchange_string` → parsed to JSON) to populate **dynamic sliders**
-  for that modpack's actual resource controls.
+  **Vanilla + modded**, **Space Age + modded** or **Space Age — without Quality + modded**
+  (chosen in the create wizard, editable on the Map gen tab). Vanilla shows Nauvis resource
+  sliders. Space Age shows **per-planet** sliders for Nauvis, Vulcanus, Gleba, Fulgora, and Aquilo.
+  The mode also sets which bundled expansion mods are enabled on next start. For an existing modded
+  Space Age world, select **Space Age — without Quality + modded** and restart the server.
+  Your custom mods keep their enabled settings. In **Space Age + modded**, you can also
+  uncheck **quality** in **Mods**, click **Save & download**, and restart. To re-enable
+  Quality, choose **Space Age + modded** and save **quality** as enabled in **Mods**.
+  Imported saves select their modded mode from the bundled mods in the save header.
+  Older servers with the **Modded** mode keep their existing settings. On a modded server,
+  **Detect resources from mods** runs the mod set once (`get_map_exchange_string` → parsed to JSON)
+  to populate **dynamic sliders** for that modpack's actual resource controls.
 - **Bundled mods are read from the image, not hardcoded:** which expansion mods a mode enables is
   derived from the **dependency graph in the image's own `info.json` files**, read once per image
   and cached. This is not incidental — it's the difference between working across Factorio releases

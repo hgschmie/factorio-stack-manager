@@ -1,10 +1,7 @@
 import { Router } from 'express';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { gameModeIssue } from '../services/imageProfile.js';
-
-/** Game modes whose availability depends on the Factorio version. */
-const CHECKED_MODES = ['vanilla', 'space_age', 'space_age_no_quality', 'modded'];
+import { GAME_MODES, gameModeIssue } from '../services/imageProfile.js';
 
 /** System-wide health/introspection for the dashboard header. */
 export function systemRouter(ctx: AppContext): Router {
@@ -83,7 +80,7 @@ export function systemRouter(ctx: AppContext): Router {
         gameVersion: profile.gameVersion,
         bundledMods: [...profile.mods.keys()].sort(),
         modeIssues: Object.fromEntries(
-          CHECKED_MODES.map((m) => [m, gameModeIssue(m, profile)]).filter(([, issue]) => issue),
+          GAME_MODES.map((m) => [m, gameModeIssue(m, profile)]).filter(([, issue]) => issue),
         ),
       });
     }),

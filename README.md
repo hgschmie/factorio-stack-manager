@@ -487,6 +487,34 @@ action (for example, `aria-label="Help for autosave slots"`).
 
 ### Releases
 
+#### Build the manager image on this fork
+
+Run the following from the checkout you want to package. The command builds both
+`linux/amd64` and `linux/arm64` and writes one OCI archive to
+`dist/factorio-stack-manager-dev.oci.tar`. Pass a version to embed it in the
+manager and use it in the archive name.
+
+```bash
+./scripts/build-images.sh
+./scripts/build-images.sh 2.3.2
+```
+
+You need Docker with Buildx and a builder that can run both architectures.
+Docker Desktop includes emulation. On Linux, configure emulation or use a builder
+with native nodes for both platforms. The script creates and reuses a builder
+named `fsm-images`. Set `BUILDX_BUILDER` to select your own.
+
+To publish, log in with `docker login` and supply your image repository explicitly.
+The first command publishes the exact version. Use the second form for a new
+stable release when you also want to move the `2.3`, `2` and `latest` tags.
+
+```bash
+./scripts/build-images.sh 2.3.2 --push YOUR_NAMESPACE/factorio-stack-manager
+./scripts/build-images.sh 2.3.2 --push YOUR_NAMESPACE/factorio-stack-manager --release-aliases
+```
+
+#### Upstream release automation
+
 Reviewed changes release directly from their merge commit when they alter a shipped runtime
 surface. Runtime changes create patch releases, additive database migrations create minor
 releases, and breaking contracts require a manually reviewed one-step MAJOR increase. Changes

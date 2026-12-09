@@ -76,6 +76,11 @@ Scripts using session cookies should include `X-FSM-Request: 1` on writes, inclu
 and logout. Load the dashboard from the same origin as the API. TLS-terminating proxies
 should forward the browser’s `Sec-Fetch-Site` header unchanged.
 
+If DNS uses a custom public-IP check, it must accept HTTPS on port 443 over public IPv4
+and return a plain-text public IPv4 address directly. In **DNS / Cloudflare settings**,
+replace an incompatible URL with a suitable provider such as the default
+`https://api.ipify.org`, then test and save. A compatible URL also works after rollback.
+
 ## Rolling back
 
 When rolling back to an image that uses GET for draft tests, switch custom clients back

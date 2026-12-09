@@ -172,6 +172,20 @@ export function dependencyClosure(wanted: readonly string[], profile: ImageProfi
   return out;
 }
 
+export const GAME_MODES = [
+  'vanilla',
+  'space_age',
+  'space_age_no_quality',
+  'modded',
+  'modded_vanilla',
+  'modded_space_age',
+  'modded_space_age_no_quality',
+] as const;
+
+export function withoutQuality(mode: string): boolean {
+  return mode === 'space_age_no_quality' || mode === 'modded_space_age_no_quality';
+}
+
 /**
  * What each game mode asks for. Everything else it needs comes from the
  * dependency closure, which is why `elevated-rails` and `recycler` aren't listed:
@@ -182,12 +196,11 @@ const MODE_WANTS: Record<string, readonly string[] | null> = {
   space_age: ['space-age', 'quality'],
   space_age_no_quality: ['space-age'],
   modded: null, // the applied modpack owns the mod list
-  // "+ mods" modes: something other than a game mode decides the bundled set — an
-  // uploaded save's own header, or a modpack — so enforcing one here would fight it.
-  // They differ from `modded` only in saying which base the mods sit on, which is
-  // what the map-gen slider set and the planet list key off.
+  // The general modded modes leave the list to the operator or uploaded save.
+  // An explicit no-Quality choice also needs the Space Age dependency closure.
   modded_vanilla: null,
   modded_space_age: null,
+  modded_space_age_no_quality: ['space-age'],
 };
 
 /**
@@ -217,7 +230,7 @@ export function modEnablementFor(
  * closure no matter what we write to mod-list.json.
  */
 export function gameModeIssue(mode: string, profile: ImageProfile): string | null {
-  if (mode !== 'space_age_no_quality') return null;
+  if (!withoutQuality(mode)) return null;
   if (!profile.mods.has('space-age')) return null;
   if (!dependencyClosure(['space-age'], profile).has('quality')) return null;
   return (

@@ -101,6 +101,36 @@ async function activeServer(repo: InstanceType<typeof ServersRepo>, manager: Ins
   return draft.id;
 }
 
+test('restarting a modded Space Age world respects the saved Quality choice and keeps custom mods', async t => {
+  const { repo, manager, createContainerCalls } = harness();
+  const { fallbackProfile } = await import('../src/services/imageProfile.js');
+  t.mock.method(manager.imageProfiles, 'forServer', async () => fallbackProfile('img', '2.1.26'));
+  const id = await activeServer(repo, manager);
+  await manager.update(id, { gameMode: 'modded_space_age' });
+  const custom = { name: 'my-mod', enabled: false };
+  serverFiles.writeModList(id, [custom, { name: 'quality', enabled: false }]);
+
+  for (let boot = 0; boot < 2; boot++) {
+    await manager.restart(id);
+    assert.equal((createContainerCalls.at(-1) as { game_mode: string }).game_mode, 'modded_space_age_no_quality');
+    const mods = serverFiles.readModList(id);
+    assert.deepEqual(mods.find(m => m.name === custom.name), custom);
+    assert.equal(mods.find(m => m.name === 'quality')?.enabled, false);
+    for (const name of ['space-age', 'elevated-rails', 'recycler']) {
+      assert.equal(mods.find(m => m.name === name)?.enabled, true);
+    }
+  }
+
+  serverFiles.writeModList(id, [custom, { name: 'quality', enabled: true }]);
+  await manager.restart(id);
+  assert.equal((createContainerCalls.at(-1) as { game_mode: string }).game_mode, 'modded_space_age');
+
+  await manager.update(id, { gameMode: 'modded_space_age_no_quality' });
+  await manager.restart(id);
+  assert.equal(repo.getById(id)!.game_mode, 'modded_space_age_no_quality');
+  assert.equal(serverFiles.readModList(id).find(m => m.name === 'quality')?.enabled, false);
+});
+
 test('starting with a missing save falls back to the newest save on disk', async () => {
   const { repo, manager } = harness();
   const id = await activeServer(repo, manager);

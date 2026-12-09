@@ -26,3 +26,14 @@ test('copies the entire exported exchange string from its preview', async () => 
   expect(copy).toHaveBeenCalledWith(exchangeString);
   expect(screen.getByText(exchangeString).tagName).toBe('CODE');
 });
+
+test('an existing modded Space Age server can select the no-Quality mode', async () => {
+  const server = { id: 'one', gameMode: 'modded_space_age' } as Server;
+  vi.spyOn(api, 'getMapGen').mockResolvedValue({ mapGen: {}, mapSettings: null });
+  vi.spyOn(api, 'factorioImageInfo').mockRejectedValue(new Error('Unavailable'));
+  const update = vi.spyOn(api, 'updateServer').mockResolvedValue({ server });
+  render(<MapGenPanel server={server} />);
+  const option = await screen.findByRole('option', { name: 'Space Age — without Quality + modded' });
+  fireEvent.change(option.closest('select')!, { target: { value: 'modded_space_age_no_quality' } });
+  expect(update).toHaveBeenCalledWith('one', { gameMode: 'modded_space_age_no_quality' });
+});

@@ -270,11 +270,9 @@ export function bundledModsFor(
 /**
  * The game mode a server built from this save should run as.
  *
- * Always one of the "+ mods" modes: the save's own header dictates its mod set, so
- * the mode must not enforce a bundled set of its own. Which one it is says whether
- * the world sits on Space Age or plain Nauvis — that's what the map-gen sliders and
- * the planet list read, and what the user sees named in the UI.
+ * Preserve the save's Space Age and Quality choices when launching it with custom mods.
  */
-export function gameModeForSave(header: SaveHeader): 'modded_vanilla' | 'modded_space_age' {
-  return header.mods.some((m) => m.name === 'space-age') ? 'modded_space_age' : 'modded_vanilla';
+export function gameModeForSave(header: SaveHeader): 'modded_vanilla' | 'modded_space_age' | 'modded_space_age_no_quality' {
+  if (!header.mods.some(m => m.name === 'space-age')) return 'modded_vanilla';
+  return header.mods.some(m => m.name === 'quality') ? 'modded_space_age' : 'modded_space_age_no_quality';
 }

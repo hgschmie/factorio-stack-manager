@@ -23,6 +23,7 @@ import {
   type SaveHeader,
 } from './saveInspect.js';
 import {
+  GAME_MODES,
   ImageProfileService,
   modEnablementFor,
   gameModeIssue,
@@ -158,15 +159,17 @@ interface PendingImageUpdate {
   target_json: string;
 }
 
+// The Mods tab and modpacks persist explicit choices in mod-list.json. The full
+// modded template defaults to Quality on until the operator disables it.
+function launchSettings(row: ServerRow): ServerRow {
+  if (row.game_mode === 'modded_space_age' &&
+      serverFiles.readModList(row.id).some(mod => mod.name === 'quality' && mod.enabled === false)) {
+    return { ...row, game_mode: 'modded_space_age_no_quality' };
+  }
+  return row;
+}
+
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
-const GAME_MODES = [
-  'vanilla',
-  'space_age',
-  'space_age_no_quality',
-  'modded',
-  'modded_vanilla',
-  'modded_space_age',
-] as const;
 const cleanGameMode = (m: string | undefined): string =>
   (GAME_MODES as readonly string[]).includes(m ?? '') ? (m as string) : 'space_age';
 
@@ -238,10 +241,11 @@ export class ServerManager {
    */
   private async applyGameModeMods(row: ServerRow, profile?: ImageProfile): Promise<void> {
     profile ??= await this.imageProfiles.forServer(row);
-    const issue = gameModeIssue(row.game_mode, profile);
+    const mode = launchSettings(row).game_mode;
+    const issue = gameModeIssue(mode, profile);
     if (issue) throw new ValidationError(issue);
 
-    const enablement = modEnablementFor(row.game_mode, profile);
+    const enablement = modEnablementFor(mode, profile);
     if (!enablement) return;
     const modList = serverFiles.readModList(row.id);
     for (const [name, enabled] of Object.entries(enablement)) {
@@ -1833,7 +1837,7 @@ export class ServerManager {
         }
         row = { ...row, save_name: restore.saveName, generate_new_save: 0 };
       }
-      const containerId = await this.docker.createContainer(row, serverFiles.hostDir(id), restore?.imageId, restore?.imageUpdateId);
+      const containerId = await this.docker.createContainer(launchSettings(row), serverFiles.hostDir(id), restore?.imageId, restore?.imageUpdateId);
       if (restore?.imageId) {
         this.requireImagePhase(id, restore, 'prepared');
         this.recordImageBoot(id, containerId, restore);
@@ -2485,7 +2489,7 @@ export class ServerManager {
         })();
         if (current.containerId) await this.docker.removeStopped(current.containerId);
         this.repo.setStatus(id, 'stopped', null);
-        const replacement = await this.docker.createContainer(row, serverFiles.hostDir(id), targetId);
+        const replacement = await this.docker.createContainer(launchSettings(row), serverFiles.hostDir(id), targetId);
         this.db.transaction(() => {
           this.repo.setStatus(id, 'stopped', replacement);
           this.db.prepare('DELETE FROM kv WHERE key = ?').run('pending-stopped-image:' + id);

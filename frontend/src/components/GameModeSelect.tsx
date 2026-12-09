@@ -19,7 +19,12 @@ const MODES: { value: string; label: string; hint: string; legacy?: boolean }[] 
     label: 'Space Age + modded',
     hint: 'Custom mods on top of Space Age — per-planet resource sliders.',
   },
-  // Superseded by the pair above, which say which base the mods sit on. Kept so a
+  {
+    value: 'modded_space_age_no_quality',
+    label: 'Space Age — without Quality + modded',
+    hint: 'Custom mods on top of Space Age with Quality disabled.',
+  },
+  // Superseded by the modded modes above, which say which base the mods sit on. Kept so a
   // server saved under the old value still renders as what it is.
   {
     value: 'modded',
@@ -28,6 +33,10 @@ const MODES: { value: string; label: string; hint: string; legacy?: boolean }[] 
     legacy: true,
   },
 ];
+
+export function gameModeLabel(mode: string): string {
+  return MODES.find(m => m.value === mode)?.label ?? mode;
+}
 
 /**
  * Game mode: drives the map-gen slider set (which planets show) and which bundled

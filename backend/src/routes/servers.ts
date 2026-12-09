@@ -13,6 +13,7 @@ import { sanitizeName } from '../services/serverFiles.js';
 import { serverFiles } from '../services/serverFiles.js';
 import { getFactorioAccount, factorioAccountConfigured } from '../services/factorioAccount.js';
 import { getGlobalDefaults } from '../services/globalDefaults.js';
+import { GAME_MODES } from '../services/imageProfile.js';
 import { getLogger } from '../lib/logger.js';
 
 const createLog = getLogger('create');
@@ -20,18 +21,7 @@ const finalizeLog = getLogger('finalize');
 
 const modEntrySchema = z.object({ name: z.string().min(1), enabled: z.boolean() });
 
-/**
- * Game modes. The "+ mods" pair say which base a custom mod set sits on; a save
- * draft adopts one from its own header rather than enforcing a bundled set.
- */
-const GAME_MODE_VALUES = z.enum([
-  'vanilla',
-  'space_age',
-  'space_age_no_quality',
-  'modded',
-  'modded_vanilla',
-  'modded_space_age',
-]);
+const GAME_MODE_VALUES = z.enum(GAME_MODES);
 
 const createSchema = z.object({
   name: z.string().min(1).max(100),

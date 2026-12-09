@@ -8,6 +8,7 @@ import type { AppConfig } from '../config.js';
 import type { ServerRow } from '../db/models.js';
 import { DockerError, NotFoundError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
+import { gameModeIssue, ImageProfileService, modEnablementFor, type ImageProfile } from './imageProfile.js';
 
 const log = getLogger('docker');
 
@@ -83,18 +84,12 @@ export interface ContainerStatus {
  * dependency closure `modEnablementFor` computes for each mode, so the
  * entrypoint reinforces our mod-list.json instead of fighting it.
  */
-function dlcSpaceAgeFor(gameMode: string | null | undefined): string {
-  switch (gameMode) {
-    case 'space_age':
-    case 'modded_space_age':
-      return 'true';
-    // space-age pulls in elevated-rails in every image profile, so the closure of
-    // ['space-age'] is exactly these two once quality is excluded.
-    case 'space_age_no_quality':
-      return 'space-age elevated-rails';
-    default:
-      return 'false';
-  }
+function withoutQualityDlc(profile: ImageProfile): string {
+  const mode = 'space_age_no_quality';
+  const issue = gameModeIssue(mode, profile);
+  if (issue) throw new DockerError(issue);
+  const enablement = modEnablementFor(mode, profile)!;
+  return Object.keys(enablement).filter(name => enablement[name]).join(' ') || 'false';
 }
 
 /**
@@ -141,6 +136,7 @@ export function conflictingHostPorts(err: unknown): number[] {
  */
 export class DockerService {
   private readonly docker: Docker;
+  readonly imageProfiles = new ImageProfileService(this);
   /** Image IDs are immutable, so their Factorio-version labels are safe to retain. */
   private readonly factorioVersions = new Map<string, Promise<string | undefined>>();
 
@@ -423,12 +419,12 @@ export class DockerService {
     }
   }
 
-  private envFor(server: ServerRow): string[] {
+  private envFor(server: ServerRow, dlc: string): string[] {
     const env: Record<string, string> = {
       SAVE_NAME: server.save_name,
       GENERATE_NEW_SAVE: server.generate_new_save === 1 ? 'true' : 'false',
       LOAD_LATEST_SAVE: 'false',
-      DLC_SPACE_AGE: dlcSpaceAgeFor(server.game_mode),
+      DLC_SPACE_AGE: dlc,
       // Bind Factorio inside the container to the server's own allocated game port
       // so it matches the host/external/SRV port 1:1. Host-mode games share a
       // network namespace and each needs its own loopback RCON port.
@@ -486,13 +482,15 @@ export class DockerService {
     if (!pinnedImageId) await this.ensureImage(image);
     try {
       const host = this.config.hostNetworking;
-      const runtimeImage = host ? (await this.docker.getImage(image).inspect()).Id : image;
+      const profile = server.game_mode === 'space_age_no_quality' ? await this.imageProfiles.forImage(image) : undefined;
+      const dlc = profile ? withoutQualityDlc(profile) : String(server.game_mode === 'space_age' || server.game_mode === 'modded_space_age');
+      const runtimeImage = profile?.imageId ?? (host ? (await this.docker.getImage(image).inspect()).Id : image);
       const binds = [`${hostDataDir}:/factorio`];
       if (host) binds.push(await this.hostLauncher(runtimeImage, hostDataDir));
       const container = await this.docker.createContainer({
         name: this.containerName(server.id),
         Image: runtimeImage,
-        Env: this.envFor(server),
+        Env: this.envFor(server, dlc),
         ExposedPorts: host ? undefined : {
           [`${gamePort}/udp`]: {},
           [`${RCON_PORT_INTERNAL}/tcp`]: {},

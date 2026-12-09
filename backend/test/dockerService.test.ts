@@ -8,6 +8,7 @@ import path from 'node:path';
 import type Docker from 'dockerode';
 import type DockerModem from 'docker-modem';
 import type { AppConfig } from '../src/config.js';
+import { fallbackProfile } from '../src/services/imageProfile.js';
 import {
   DockerService,
   logTail,
@@ -44,6 +45,7 @@ test('host games use their allocated ports and a matching loopback-only launcher
   const service = new DockerService({ ...fakeConfig(), dataDir, hostNetworking: true });
   const launcher = t.mock.method(service, 'runImageShell', async () =>
     '#!/bin/bash\nexec game --rcon-port "$RCON_PORT" "$@"\n');
+  t.mock.method(service.imageProfiles, 'forImage', async () => fallbackProfile('sha256:abc', '2.1.27'));
   const created: Docker.ContainerCreateOptions[] = [];
   withFakeDocker(service, {
     getImage: () => ({ inspect: async () => ({ Id: 'sha256:abc' }) }),
@@ -56,8 +58,14 @@ test('host games use their allocated ports and a matching loopback-only launcher
   await service.ensureSelfOnNetwork();
   for (const n of [0, 1]) {
     const id = 'server-' + n;
-    await service.createContainer({ id, game_port: 34197 + n, rcon_port: 27015 + n } as never, '/host/servers/' + id, 'sha256:abc');
+    const game_mode = n === 0 ? 'vanilla' : 'space_age_no_quality';
+    await service.createContainer({ id, game_mode, game_port: 34197 + n, rcon_port: 27015 + n } as never, '/host/servers/' + id, 'sha256:abc');
     const opts = created[n];
+    assert.equal(opts.Image, 'sha256:abc');
+    if (game_mode === 'space_age_no_quality') {
+      const mods = opts.Env!.find(entry => entry.startsWith('DLC_SPACE_AGE='))!.slice('DLC_SPACE_AGE='.length);
+      assert.deepEqual(mods.split(' ').sort(), ['elevated-rails', 'recycler', 'space-age']);
+    }
     assert.equal(opts.HostConfig?.NetworkMode, 'host');
     assert.equal(opts.NetworkingConfig, undefined);
     assert.equal(opts.HostConfig?.PortBindings, undefined);
@@ -215,42 +223,47 @@ test('status does not claim a running Factorio version for a stopped container',
   assert.equal(imageInspects, 0);
 });
 
-test('envFor sets DLC_SPACE_AGE to match each game mode', () => {
+test('container creation passes the selected mode and its bundled dependencies to the image launcher', async (t) => {
   const service = new DockerService(fakeConfig());
-
-  const envFor = (mode: string) =>
-    (service as unknown as {
-      envFor: (server: {
-        game_mode: string;
-        save_name: string;
-        generate_new_save: number;
-        game_port: number;
-        rcon_password: string;
-      }) => string[];
-    }).envFor({
-      game_mode: mode,
-      save_name: 'save.zip',
-      generate_new_save: 0,
-      game_port: 34197,
-      rcon_password: 'pw',
-    });
+  let created: Docker.ContainerCreateOptions;
+  withFakeDocker(service, {
+    createContainer: async (opts: Docker.ContainerCreateOptions) => {
+      created = opts;
+      return { id: 'game' };
+    },
+  });
+  const image = 'sha256:tested';
+  const profile = fallbackProfile(image, '2.1.27');
+  const lookup = t.mock.method(service.imageProfiles, 'forImage', async (ref: string) => {
+    assert.equal(ref, image);
+    return profile;
+  });
+  const dlcFor = async (mode: string) => {
+    await service.createContainer({ game_mode: mode } as never, '/data', image);
+    return created.Env!.find(v => v.startsWith('DLC_SPACE_AGE='))!.slice('DLC_SPACE_AGE='.length);
+  };
 
   for (const mode of ['space_age', 'modded_space_age']) {
-    assert.ok(envFor(mode).includes('DLC_SPACE_AGE=true'), mode);
+    assert.equal(await dlcFor(mode), 'true', mode);
   }
 
   // The image entrypoint force-enables the whole DLC bundle unless told otherwise,
   // so non-Space-Age modes must say so explicitly (a modded_vanilla pack like
   // nullius is incompatible with space-age and fails to load otherwise).
   for (const mode of ['vanilla', 'modded', 'modded_vanilla']) {
-    assert.ok(envFor(mode).includes('DLC_SPACE_AGE=false'), mode);
+    assert.equal(await dlcFor(mode), 'false', mode);
   }
 
   // "without Quality" uses the entrypoint's mod-list form rather than true, which
   // would re-enable quality on every start and defeat the mode.
-  assert.ok(
-    envFor('space_age_no_quality').includes('DLC_SPACE_AGE=space-age elevated-rails'),
-  );
+  assert.equal(lookup.mock.callCount(), 0);
+  assert.deepEqual((await dlcFor('space_age_no_quality')).split(' ').sort(),
+    ['elevated-rails', 'recycler', 'space-age']);
+  profile.mods.get('space-age')!.requires.push('new-bundled-mod');
+  profile.mods.set('new-bundled-mod', { name: 'new-bundled-mod', version: '2.1.27', requires: ['base'] });
+  assert.ok((await dlcFor('space_age_no_quality')).split(' ').includes('new-bundled-mod'));
+  profile.mods.get('space-age')!.requires.push('quality');
+  await assert.rejects(() => dlcFor('space_age_no_quality'), /requires quality/);
 });
 
 test('checking an image reports registry failures even when the tag exists locally', async () => {
